@@ -15,7 +15,12 @@
 
 extern char *web_path; // Caminho raiz do servidor global
 
-
+/**
+ * @details Lê o arquivo .htaccess para obter o caminho do arquivo de senhas.
+ * @param path_htaccess Caminho do arquivo .htaccess.
+ * @param password_path Buffer para armazenar o caminho do arquivo de senhas.
+ * @return 0 em caso de sucesso, -1 em caso de erro.
+ */
 int read_htaccess(char *path_htaccess, char *password_path){
     //abre o arquivo .htaccess em modo leitura
     FILE *file = fopen(path_htaccess, "r");
@@ -37,6 +42,13 @@ int read_htaccess(char *path_htaccess, char *password_path){
     return 0;
 }
 
+/**
+ * @details Valida um usuário e senha contra um arquivo de senhas.
+ * @param password_path Caminho do arquivo de senhas.
+ * @param usuario Nome do usuário a ser validado.
+ * @param senha Senha do usuário a ser validada.
+ * @return 1 se o usuário e senha forem válidos, 0 se inválidos, -1 em caso de erro.
+ */
 int validar_usuario_arquivo(char * password_path, char *usuario, char *senha){
 
     //abre o arquivo de senhas em modo leitura
@@ -81,11 +93,13 @@ int validar_usuario_arquivo(char * password_path, char *usuario, char *senha){
     return 0; 
 }
 
+/**
+ * @details Encontra o primeiro arquivo .htaccess de baixo para cima no caminho do recurso requisitado.
+ * @param path_htaccess Buffer para armazenar o caminho do .htaccess encontrado.
+ * @param caminho_recurso Caminho do recurso requisitado.
+ * @return 0 se encontrado, -1 se não encontrado.
+ */
 int encontra_primeiro_htaccess(char *path_htaccess, char *caminho_recurso){
-    /*
-    retorna 0 se encontrar o .htaccess
-    -1 se nao encontrar (nao tem protecao)
-    */
 
     //a estrategia é ir subindo na arvore de diretorios ate achar o primeiro .htaccess
     struct stat st;
@@ -97,8 +111,6 @@ int encontra_primeiro_htaccess(char *path_htaccess, char *caminho_recurso){
     strncpy(caminho_atual, dir_inicial, 512);
 
     while(strncmp(caminho_atual, web_path, strlen(web_path)) == 0){ //enquanto nao for a raiz
-        //debug ir printando o caminho atual
-        printf("Procurando .htaccess em: %s\n", caminho_atual);
         snprintf(path_htaccess, 512, "%s/.htaccess", caminho_atual); //cria um caminho possivel para o .htaccess
         if (stat(path_htaccess, &st) == 0) {
             return 0; //encontrou o .htaccess
@@ -110,17 +122,20 @@ int encontra_primeiro_htaccess(char *path_htaccess, char *caminho_recurso){
     return -1; //nao encontrou nenhum .htaccess
 }
 
+/**
+ * @details Verifica a autorização do cliente para acessar um recurso protegido.
+ * @param req Ponteiro para a estrutura RequestState contendo informações da requisição.
+ * @param caminho_recurso Caminho do recurso requisitado.
+ * @return Código de status de autorização (AUTH_OK, AUTH_REQUIRED, AUTH_INTERNAL_ERROR).
+ */
 int verificar_autorizacao(RequestState *req, char *caminho_recurso){
     //verifica se no caminho para o recurso requisitado tem .htaccess
     //o arquivo dominante é o .htaccess mais proximo do recurso requisitado
     char path_htaccess[512];
-    printf("DEBUG AUTH: Iniciando busca de .htaccess para %s\n", caminho_recurso);
     if (encontra_primeiro_htaccess(path_htaccess, caminho_recurso) == -1){
-        printf("DEBUG AUTH: Nenhum .htaccess encontrado. Acesso publico liberado.\n");
         return AUTH_OK; //nao tem protecao
     }
     //le o .htaccess para pegar o caminho do arquivo de senhas
-    printf("DEBUG AUTH: .htaccess encontrado em: %s\n", path_htaccess);
     if (read_htaccess(path_htaccess, req->password_file) == -1){
         return AUTH_INTERNAL_ERROR; //erro ao ler o .htaccess
     }
@@ -128,8 +143,7 @@ int verificar_autorizacao(RequestState *req, char *caminho_recurso){
     //Realm 
     snprintf(req->realm, sizeof(req->realm), "Acesso Restrito");
 
-    //verifica se o cliente enviou credenciais
-
+    //verifica se o cliente enviou credenciais, por meio do header Authorization
     if (strlen(req->auth_header) == 0){
         return AUTH_REQUIRED; //nao enviou credenciais
     }
@@ -162,6 +176,11 @@ int verificar_autorizacao(RequestState *req, char *caminho_recurso){
 
 }
 
+/**
+ * @details Envia uma resposta 401 Unauthorized ao cliente, utilizada no caso de acesso a recurso protegido sem credenciais válidas.
+ * @param req Ponteiro para a estrutura RequestState contendo informações da requisição.
+ * @param realm O realm para o qual a autenticação é solicitada.
+ */
 void resposta_401_unauthorized(RequestState *req, char *realm) {
     char corpo[512];
     int tamanho_corpo = snprintf(corpo, sizeof(corpo),

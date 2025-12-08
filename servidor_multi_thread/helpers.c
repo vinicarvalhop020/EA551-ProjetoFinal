@@ -4,7 +4,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Decodifica URL (ex: "user%40email" -> "user@email", "a+b" -> "a b")
+/**
+ * @details Decodifica uma string URL-encoded.
+ * Substitui %HH por seus caracteres correspondentes e '+' por espaço.
+ * @param dst Ponteiro para o buffer de destino onde a string decodificada será armazenada.
+ * @param src Ponteiro para a string URL-encoded de origem.
+ */
 void urldecode(char *dst, const char *src) {
     char a, b;
     while (*src) {
@@ -32,30 +37,37 @@ void urldecode(char *dst, const char *src) {
     *dst = '\0';
 }
 
+/**
+ * @details Atualiza a senha de um usuário em um arquivo de senhas.
+ * @param path_arquivo Caminho para o arquivo de senhas.
+ * @param usuario Nome do usuário cuja senha será atualizada.
+ * @param nova_senha_plana Nova senha em texto plano.
+ * @return 0 em caso de sucesso, -1 em caso de erro.
+ */
 int atualizar_arquivo_senha(const char *path_arquivo, const char *usuario, const char *nova_senha_plana) {
+
+    // Abre o arquivo para leitura
     FILE *fp = fopen(path_arquivo, "r");
     if (!fp) return -1;
 
-    // Buffer para armazenar as linhas do arquivo (simplificado para o Lab)
-    // Em produção, usaríamos arquivo temporário para evitar corrupção
-    char linhas[200][1024]; 
+    // Buffer para armazenar as linhas do arquivo 
+    char linhas[200][1024]; //200 usuários max e 1024 chars por linha
     int total_linhas = 0;
     int usuario_encontrado = 0;
     char buffer[1024]; //buffer para pegar o conteudo do arquivo de senhas
     
-    // 1. Lê todo o arquivo para a memória
+    // Lê todo o arquivo para a memória loada no array linhas
     while (fgets(buffer, sizeof(buffer), fp) && total_linhas < 200) {
-        // Remove \n para processamento
         buffer[strcspn(buffer, "\n")] = 0;
         
-        // Verifica se essa linha é a do usuário
         char temp[512];
         strcpy(temp, buffer);
         
+        //o ponteiro sep aponta para o caractere ':' na string temp, esse caractere separa o nome do usuário do hash da senha
         char *sep = strchr(temp, ':');
         if (sep) {
             *sep = '\0'; // Isola o nome do usuário
-            if (strcmp(temp, usuario) == 0) {
+            if (strcmp(temp, usuario) == 0) { //temp aqui é o nome do usuário
 
                 usuario_encontrado = 1;
                 char salt[20];
@@ -74,7 +86,7 @@ int atualizar_arquivo_senha(const char *path_arquivo, const char *usuario, const
                 // Salva a nova linha: usuario:novo_hash
                 snprintf(linhas[total_linhas], 1024, "%s:%s\n", usuario, novo_hash);
             } else {
-                // Não é o usuário, mantém a linha original (adiciona \n de volta)
+                // Não é o usuário, mantém a linha original
                 snprintf(linhas[total_linhas], 1024, "%s\n", buffer);
             }
         } else {
@@ -87,21 +99,25 @@ int atualizar_arquivo_senha(const char *path_arquivo, const char *usuario, const
 
     if (!usuario_encontrado) return -1;
 
-    // 2. Reescreve o arquivo com os dados atualizados
+    // Abre o arquivo para escrita e sobrescreve com as novas linhas
     fp = fopen(path_arquivo, "w");
     if (!fp) return -1;
 
     for(int i=0; i<total_linhas; i++) {
-        fputs(linhas[i], fp);
+        fputs(linhas[i], fp); //puts escreve a linha no arquivo
     }
     fclose(fp);
     return 0;
 }
 
-
+/**
+ * @details Retorna o tipo de conteúdo com base na extensão do arquivo.
+ * @param path Caminho do arquivo.
+ * @return String representando o tipo de conteúdo.
+ */
 char *get_content_type(const char *path) {
     // Extrai a extensão do arquivo
-    const char *dot = strrchr(path, '.'); //avança até o ponto
+    const char *dot = strrchr(path, '.'); //avança até o ponto da extensão Ex: arquivo.txt -> .txt
     if (!dot) return "application/octet-stream"; // Padrão se não tiver extensão
 
     if (strcmp(dot, ".html") == 0 || strcmp(dot, ".htm") == 0) return "text/html";
@@ -114,6 +130,6 @@ char *get_content_type(const char *path) {
     if (strcmp(dot, ".pdf") == 0) return "application/pdf";
     if (strcmp(dot, ".tif") == 0 || strcmp(dot, ".tiff") == 0) return "image/tiff";
 
-    return "application/octet-stream"; // Fallback [cite: 1748]
+    return "application/octet-stream"; 
 }
 

@@ -26,32 +26,37 @@ volatile int g_num_threads = 0;
 pthread_mutex_t g_parser_mutex = PTHREAD_MUTEX_INITIALIZER; //mutex para proteger o parser do acesso concorrente
 pthread_mutex_t g_count_mutex = PTHREAD_MUTEX_INITIALIZER;
 
+/**
+ * @details Função que cada thread executa para atender um cliente.
+ * Lê requisições, processa e envia respostas até que o cliente feche a conexão ou ocorra um timeout/erro.
+ * @param arg Ponteiro para o socket do cliente, esse é o canal de comunicação entre cliente e servidor.
+ */
 void *thread_atender_cliente(void *arg)
 {
     int soquete_msg = *(int *)arg;
     free(arg);
     pthread_detach(pthread_self());
     printf("Thread %ld atendendo cliente (socket %d).\n", pthread_self(), soquete_msg);
+    // Estruturas de dados do servidor e da requisição
     Server_utilities server; 
     server.soquete_msg = soquete_msg; 
     RequestState req_thread; 
 
     while (1){ 
-        
-
+        // Variável para indicar erro ou timeout na leitura da requisição
         int erro_ou_timeout = 0;
 
         memset(server.buf_entrada, 0, tamanho_buf); //seta o buffer como zero para nova leitura
-
-        // Complexidade de leitura movida para read_request.c
-        read_request(&server, &erro_ou_timeout, &req_thread);
+        read_request(&server, &erro_ou_timeout, &req_thread); // Lê a requisição do cliente cabeçalho e corpo (se for POST)
         
+        //quebra o loop se houve erro ou timeout na leitura
         if (erro_ou_timeout) {
             break; 
         }
 
+        // Processa a mensagem e prepara a resposta
         size_t bytes_enviar = process_msg(&req_thread, server.buf_saida, server.soquete_msg); //
-        write (server.soquete_msg, server.buf_saida, bytes_enviar); 
+        write (server.soquete_msg, server.buf_saida, bytes_enviar); //envia a resposta ao cliente
         memset(server.buf_saida, 0, tamanho_buf);
         
         if (strcmp(req_thread.connection, "Close") == 0) {
@@ -59,10 +64,11 @@ void *thread_atender_cliente(void *arg)
             break; 
         }
     }
-
+    // Fecha o socket do cliente após sair do loop
     close(server.soquete_msg); 
     printf("Thread %ld: Conexão fechada. Terminando.\n", pthread_self());
 
+    // Atualiza o contador de threads ativas variavel global logo protegida por mutex
     pthread_mutex_lock(&g_count_mutex);
     g_num_threads--;
     printf("Thread terminou. Total de threads: %d\n", g_num_threads);
@@ -72,6 +78,13 @@ void *thread_atender_cliente(void *arg)
 }
 
 
+/**
+ * @details Função principal do servidor. Configura o socket, escuta por conexões e cria threads para atender clientes.
+ * recebe os argumentos da linha de comando para porta, webspace, número máximo de threads e arquivo de log.
+ * @param argc Número de argumentos da linha de comando.
+ * @param argv Vetor de strings com os argumentos da linha de comando.
+ * @return Código de saída do programa.
+ */
 int main(int argc, char *argv[]){
     
     log_file = (char *)malloc(256 * sizeof(char));
@@ -135,6 +148,7 @@ int main(int argc, char *argv[]){
             continue; 
         }
 
+        // Verifica se o número máximo de threads foi atingido e envia resposta de erro 503 caso positivo
         pthread_mutex_lock(&g_count_mutex);
         if (g_num_threads >= num_max_threads) {
             //numero max de requisicoes atingido

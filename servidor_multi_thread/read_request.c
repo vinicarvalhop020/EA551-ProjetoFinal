@@ -5,6 +5,12 @@
 
 extern pthread_mutex_t g_parser_mutex;
 
+/**
+ * @details Busca o parâmetro HTTP pelo índice e copia seu valor para o buffer fornecido. 
+ * indice 0 = método, 1 = recurso, 2 = versão
+ * @param buffer Buffer onde o valor do parâmetro será copiado.
+ * @param indice Índice do parâmetro a ser buscado.
+ */
 void buscar_parametros_http(char *buffer, int indice){
     ParametroHTTP *atual = lista_parametros_http; 
 
@@ -19,6 +25,11 @@ void buscar_parametros_http(char *buffer, int indice){
     }
 }
 
+/**
+ * @details Busca o valor de um campo HTTP pelo nome e copia para o buffer fornecido.
+ * @param nome_campo Nome do campo HTTP a ser buscado.
+ * @param buffer Buffer onde o valor do campo será copiado.
+ */
 void buscar_valor_campo(char *nome_campo, char *buffer){
     Campo *atual = lista_campos;
     while (atual != NULL) {
@@ -35,12 +46,21 @@ void buscar_valor_campo(char *nome_campo, char *buffer){
     buffer[0] = '\0'; 
 }
 
+/**
+ * @details Lê a requisição HTTP do socket, faz o parsing e popula a struct RequestState.
+ * em caso de requisicao POST também lê o corpo da requisição.
+ * @param server Ponteiro para a struct Server_utilities contendo informações do servidor.
+ * @param controle_timeout Ponteiro para variável de controle de timeout.
+ * @param req Ponteiro para a struct RequestState onde os dados da requisição serão armazenados.
+ */
 void read_request(Server_utilities *server, int *controle_timeout, RequestState *req){
     size_t total_bytes_lidos = 0;
     char* p_fim_cabecalho = NULL;
 
     // 1. Loop de leitura até encontrar \r\n\r\n
     while (p_fim_cabecalho == NULL) {
+
+        // Configura poll para aguardar dados com timeout
         struct pollfd pfd;
         pfd.fd = server->soquete_msg;
         pfd.events = POLLIN;
@@ -62,6 +82,7 @@ void read_request(Server_utilities *server, int *controle_timeout, RequestState 
                 break; 
             }
 
+            // Lê dados do socket e armazena no buffer de entrada, faz offset pelo total já lido e deixa espaço para null terminator
             ssize_t bytes_lidos_agora = read(server->soquete_msg, server->buf_entrada + total_bytes_lidos, tamanho_buf - total_bytes_lidos - 1); 
 
             if (bytes_lidos_agora <= 0) {
@@ -73,13 +94,13 @@ void read_request(Server_utilities *server, int *controle_timeout, RequestState 
 
             total_bytes_lidos += bytes_lidos_agora;
             server->buf_entrada[total_bytes_lidos] = '\0'; // Garante null termination
-            p_fim_cabecalho = strstr(server->buf_entrada, "\r\n\r\n");
+            p_fim_cabecalho = strstr(server->buf_entrada, "\r\n\r\n"); //condicão de fim do cabeçalho, strstr retorna NULL se não encontrar \r\n\r\n
         }
     } 
 
     if (*controle_timeout) return; 
 
-    // 2. Parser (Popula a Struct)
+    // Parser (Popula a Struct)
     memset(req, 0, sizeof(RequestState)); 
 
     pthread_mutex_lock(&g_parser_mutex);
@@ -98,7 +119,7 @@ void read_request(Server_utilities *server, int *controle_timeout, RequestState 
         free_lista_parametros_http();
     pthread_mutex_unlock(&g_parser_mutex);
 
-    // 3. Lógica do POST (Correção do Bug)
+    //Lógica do POST 
     if (strcmp(req->requisicao, "POST") == 0 && req->len_body > 0) {
         
         // Proteção contra buffer overflow no destino
@@ -126,6 +147,7 @@ void read_request(Server_utilities *server, int *controle_timeout, RequestState 
         size_t bytes_faltam = req->len_body - bytes_sobrando;
         size_t offset = bytes_sobrando;
 
+        //le o o que falta do corpo do POST com base em bytes_faltam
         if ((long)bytes_faltam > 0) {
             size_t lidos_post = 0;
             while (lidos_post < bytes_faltam) {
@@ -138,14 +160,7 @@ void read_request(Server_utilities *server, int *controle_timeout, RequestState 
             }
         }
         
-        // Finaliza string do corpo
         req->corpo_post[req->len_body] = '\0';
-        req->body = req->corpo_post; // Aponta ponteiro auxiliar para o buffer preenchido
-
-        //debug printar o header e o corpo
-        
-        //printf("DEBUG: Header completo:\n%s\n", server->buf_entrada);
-        //printf("DEBUG: Corpo POST completo (%d bytes):\n%s\n", req->len_body, req->corpo_post);
-
+        req->body = req->corpo_post; 
     }
 }

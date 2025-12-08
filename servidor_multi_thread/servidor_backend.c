@@ -20,6 +20,10 @@
 extern char *web_path;
 extern char *log_file;
 
+/**
+ * @details: Retorna a data formatada para o cabeçalho HTTP
+ * @return Ponteiro para string estática com a data formatada
+ */
 char *formatar_data() {
     static char buffer[100];
     time_t agora = time(NULL);
@@ -28,6 +32,11 @@ char *formatar_data() {
     return buffer;
 }
 
+/**
+ * @details: Retorna a data de última modificação formatada para o cabeçalho HTTP
+ * @param mtime Tempo de modificação (time_t)
+ * @return Ponteiro para string estática com a data formatada
+ */
 char *formatar_ultima_modificacao(time_t mtime) {
     static char buffer[100];
     struct tm *tm_info = localtime(&mtime);
@@ -35,6 +44,10 @@ char *formatar_ultima_modificacao(time_t mtime) {
     return buffer;
 }
 
+/**
+ * @details: Limpa os buffers de resposta (cabeçalho e corpo) na struct RequestState
+ * @param req Ponteiro para a struct RequestState
+ */
 void limpar_buffers_resposta(RequestState *req) {
     req->len_cabecalho = 0;
     req->len_corpo = 0;
@@ -42,17 +55,32 @@ void limpar_buffers_resposta(RequestState *req) {
     req->buf_corpo[0] = '\0';
 }
 
+/**
+ * @details: Escreve dados no buffer de cabeçalho da struct RequestState
+ * @param req Ponteiro para a struct RequestState
+ * @param data Dados a serem escritos
+ * @param len Tamanho dos dados a serem escritos (tamanho do cabeçalho)
+ */
 void escrever_cabecalho(RequestState *req, const char *data, size_t len) {
+    //evita que o tamanho do cabecalho ultrapasse o buffer
     if (req->len_cabecalho + len > tamanho_buff_cabecalho) {
-        len = tamanho_buff_cabecalho - req->len_cabecalho; 
+        len = tamanho_buff_cabecalho - req->len_cabecalho; //escreve o maximo possivel
     }
     
     if (len > 0) {
-        memcpy(req->buf_cabecalho + req->len_cabecalho, data, len);
+        memcpy(req->buf_cabecalho + req->len_cabecalho, data, len); //faz o offset no buffer, caso ja tenha algo escrito em buf_cabecalho
+        //na maioria das vezes sera zero
+        //escreve a partir dessa posicao
         req->len_cabecalho += len;
     }
 }
 
+/**
+ * @details: Escreve dados no buffer de corpo da struct RequestState
+ * @param req Ponteiro para a struct RequestState
+ * @param data Dados a serem escritos
+ * @param len Tamanho dos dados a serem escritos
+ */
 void escrever_corpo(RequestState *req, const char *data, size_t len) {
     if (req->is_head) return; 
     if (req->len_corpo + len > tamanho_buff_corpo) {
@@ -65,14 +93,26 @@ void escrever_corpo(RequestState *req, const char *data, size_t len) {
     }
 }
 
+/**
+ * @details: Realiza a chamada ao sistema stat para obter informações sobre o arquivo
+ * @param req Ponteiro para a struct RequestState onde as informações serão armazenadas
+ * @param path Caminho do arquivo a ser verificado
+ * @return 0 em caso de sucesso, -1 em caso de erro (com o cabeçalho de erro já preparado na struct RequestState)
+ */
 int stat_path(RequestState *req, const char *path) {
     if (stat(path, &req->statinfo) == -1) {
-        error_handler(req, 404);
+        error_handler(req, 404); //se stat falhar, arquivo nao existe retorna erro 404
         return -1;
     }
     return 0;
 }
 
+/**
+ * @details: Verifica se o arquivo pode ser lido (permissões de leitura)
+ * @param req Ponteiro para a struct RequestState onde o erro será registrado em caso de falha
+ * @param path Caminho do arquivo a ser verificado
+ * @return 0 em caso de sucesso, -1 em caso de erro (com o cabeçalho de erro já preparado na struct RequestState)
+ */
 int can_read_file(RequestState *req, const char *path) {
     int fd = open(path, O_RDONLY);
     if (fd == -1) {
@@ -83,15 +123,23 @@ int can_read_file(RequestState *req, const char *path) {
     return 0;
 }
 
+/**
+* @details: Tenta resolver o index de um diretório. Primeiro tenta index.html, depois welcome.html.
+* Se nenhum existir, retorna erro 403 ou 404 conforme o caso do ultimo erro.
+* @param req Struct referente ao estado da requisição
+* @param dir Caminho do diretório a ser verificado
+* @param out Buffer de saída onde o caminho completo do arquivo index será armazenado
+* @param outsz Tamanho do buffer de saída para evitar overflow e adicionar null terminator
+* @return 0 em caso de sucesso, -1 em caso de erro (com o cabeçalho de erro já preparado na struct RequestState)
+*/
 int resolve_directory_index(RequestState *req, const char *dir, char *out, size_t outsz) {
     struct stat aux;
     char tmp[512];
-    int ultimo_errno = 0; 
 
     snprintf(tmp, sizeof(tmp), "%s/index.html", dir);
     if (stat(tmp, &aux) == 0) {
         strncpy(out, tmp, outsz);
-        out[outsz - 1] = '\0';
+        out[outsz - 1] = '\0'; 
         return 0;
     }
 
@@ -102,16 +150,23 @@ int resolve_directory_index(RequestState *req, const char *dir, char *out, size_
         return 0;
     }
 
-    ultimo_errno = errno; 
+    // Se chegou aqui, nenhum index foi encontrado
+    int erro_capturado = errno; 
 
-    if (errno == EACCES || ultimo_errno == EACCES) {
-        error_handler(req, 403);
+    //verifica o motivo do erro
+    if (erro_capturado == EACCES) {
+        error_handler(req, 403); // Permissão negada (Forbidden)
     } else {
-        error_handler(req, 404);
+        error_handler(req, 404); // Não encontrado (Not Found)
     }
+    
     return -1;
 }
 
+/**
+ * @details: Prepara o cabeçalho de sucesso (200 OK) na struct RequestState
+ * @param req Ponteiro para a struct RequestState onde o cabeçalho será armazenado
+ */
 void cabecalho_sucesso(RequestState *req){
 
     char cabecalho[512]; 
@@ -135,6 +190,12 @@ void cabecalho_sucesso(RequestState *req){
     escrever_cabecalho(req, cabecalho, len);
 }
 
+/**
+ * @details: Prepara uma página HTML de erro e escreve na struct RequestState
+ * @param req Ponteiro para a struct RequestState onde o erro será armazenado
+ * @param code Código de status HTTP
+ * @param mensagem Mensagem associada ao código de status
+ */
 void html_error(RequestState *req, int code, char *mensagem){
     char corpo[512];
 
@@ -152,21 +213,24 @@ void html_error(RequestState *req, int code, char *mensagem){
         "Content-Type: text/html\r\n"
         "X-Content-Type-Options: nosniff\r\n"
         "Content-Length: %d\r\n"
-        "\r\n", // Linha final em branco
+        "\r\n", 
         code, mensagem,
         formatar_data(),
         req->connection,
         tamanho_corpo
     );
     escrever_cabecalho(req, cabecalho, len);
-
     escrever_corpo(req, corpo, tamanho_corpo);
 }
 
+/**
+ * @details: Trata erros HTTP preparando a mensagem apropriada na struct RequestState
+ * @param req Ponteiro para a struct RequestState onde o erro será armazenado
+ * @param code Código de status HTTP
+ */
 void error_handler(RequestState *req, int code){
     char msg[50];
     switch(code){
-        // 4xx - Client Errors
         case 400: strcpy(msg, "Bad Request"); break;
         case 401: strcpy(msg, "Unauthorized"); break;
         case 403: strcpy(msg, "Forbidden"); break;
@@ -187,7 +251,6 @@ void error_handler(RequestState *req, int code){
         case 421: strcpy(msg, "Misdirected Request"); break;
         case 422: strcpy(msg, "Unprocessable Content"); break;
         case 426: strcpy(msg, "Upgrade Required"); break;
-        // 5xx - Server Errors
         case 500: strcpy(msg, "Internal Server Error"); break;
         case 501: strcpy(msg, "Not Implemented"); break;
         case 502: strcpy(msg, "Bad Gateway"); break;
@@ -200,11 +263,13 @@ void error_handler(RequestState *req, int code){
     html_error(req, code, msg);
 }
 
+/**
+ * @details: Prepara a resposta HTTP completa no buffer de saída
+ * @param req Ponteiro para a struct RequestState contendo os dados da resposta
+ * @param buffer_saida Buffer onde a resposta completa será escrita
+ * @return Tamanho total da resposta escrita no buffer de saída
+ */
 size_t return_response(RequestState *req, char *buffer_saida) {
-    /*
-    Funcao responsavel por montar a resposta final no buffer de saida
-    e escrever no arquivo de log
-    */
     if (req->fd_log != -1) {
         write(req->fd_log, req->buf_cabecalho, req->len_cabecalho);
         write(req->fd_log, "\n---\n", 5); 
@@ -225,6 +290,12 @@ size_t return_response(RequestState *req, char *buffer_saida) {
     return total_len; 
 }
 
+/**
+ * @details: Verifica se o caminho do recurso está dentro do diretório web_path para evitar path traversal
+ * @param resolved_path_out Buffer onde o caminho resolvido será armazenado
+ * @param recurso Caminho do recurso solicitado
+ * @return 0 se o caminho for seguro, código de erro HTTP caso contrário
+ */
 int check_path_security(char* resolved_path_out, char *recurso) {
     
     // Usa as globais 'web_path' e 'recurso'
@@ -255,29 +326,12 @@ int check_path_security(char* resolved_path_out, char *recurso) {
     return 0; 
 }
 
-int ler_restante_corpo(int socket, char *buffer, size_t *total_lidos_ptr, int content_length, int header_size) {
-    
-    int total_esperado = header_size + content_length;
-    int bytes_ja_temos = *total_lidos_ptr;
-    
-    // Se o que lemos no main é menor que Header + ContentLength, precisamos ler mais
-    while (bytes_ja_temos < total_esperado) {
-        
-        // CUIDADO: Não estourar o buffer
-        if (bytes_ja_temos >= tamanho_buf - 1) return -1;
-
-        ssize_t n = read(socket, buffer + bytes_ja_temos, tamanho_buf - bytes_ja_temos - 1);
-        
-        if (n <= 0) return -1; // Erro ou fechou conexão
-        
-        bytes_ja_temos += n;
-    }
-    
-    buffer[bytes_ja_temos] = '\0';
-    *total_lidos_ptr = bytes_ja_temos; // Atualiza o total para quem chamou
-    return 0;
-}
-
+/**
+ * @details: Envia um arquivo em chunks para o socket especificado
+ * @param socket Socket do cliente
+ * @param fd_arquivo File descriptor do arquivo a ser enviado
+ * @return 0 em caso de sucesso, -1 em caso de erro
+ */
 int enviar_arquivo_chunks(int socket, int fd_arquivo){
     char buffer[8192];
     ssize_t n_lidos = 0;
@@ -289,6 +343,13 @@ int enviar_arquivo_chunks(int socket, int fd_arquivo){
     return 0;
 }
 
+/**
+ * @details: Processa a mensagem HTTP com base na struct RequestState e prepara a resposta
+ * @param req Ponteiro para a struct RequestState contendo os dados da requisição
+ * @param buffer_saida Buffer onde a resposta completa será escrita
+ * @param socket_cliente Socket do cliente para operações que necessitam de comunicação direta
+ * @return Tamanho total da resposta escrita no buffer de saída
+ */
 size_t process_msg(RequestState *req, char *buffer_saida, int socket_cliente){
 
     /*recebe como parametros o a estrutura RequestState e o buffer de saida

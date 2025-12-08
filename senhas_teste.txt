@@ -1,0 +1,16 @@
+# --- CONFIGURAÇÕES DE USUÁRIOS --
+# Admin Nível 1
+    ("vinicius", "123"), 
+    ("admin", "admin123")
+
+
+# Admin Nível 2 (Segredos 2 - Novo Arquivo!)
+    ("chefe", "topsecret"), 
+    ("vinicius", "senha_especial") # Mesmo usuário, senha diferente em outra área!
+
+
+# Alunos
+    ("vinicius", "abc"), 
+    ("maria", "12345"), 
+    ("joao", "senha_do_joao")
+

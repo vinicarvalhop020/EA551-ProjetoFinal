@@ -4,6 +4,14 @@
 
 extern char *formatar_data();
 
+/**
+ * @details Processa requisição GET ou HEAD
+ * Verifica se o path é um arquivo ou diretório, 
+ * trata permissões e erros, e envia o conteúdo se for GET.
+ * @param req Struct referente ao estado da requisição
+ * @param path Caminho do recurso requisitado
+ * @param socket_cliente Socket do cliente para envio da resposta
+ */
 void GET_OU_HEAD(RequestState *req, char *path, int socket_cliente) {
     char path_final[MAX_PATH];
     
@@ -25,7 +33,7 @@ void GET_OU_HEAD(RequestState *req, char *path, int socket_cliente) {
         strncpy(path_final, path, MAX_PATH);
         
     } else {
-        // Arquivo especial (device, etc)
+        // Arquivo especial 
         error_handler(req, 403);
         write(socket_cliente, req->buf_cabecalho, req->len_cabecalho);
         write(socket_cliente, req->buf_corpo, req->len_corpo);
@@ -54,7 +62,7 @@ void GET_OU_HEAD(RequestState *req, char *path, int socket_cliente) {
         write(req->fd_log, "\n---\n", 5);
     }
 
-    // Envia Corpo (Streaming) se não for HEAD
+    // Envia Corpo se não for HEAD
     if (!req->is_head) {
         int fd = open(path_final, O_RDONLY);
         if (fd != -1) {
@@ -73,48 +81,50 @@ void GET_OU_HEAD(RequestState *req, char *path, int socket_cliente) {
  * @param req Struct referente ao estado da requisição
  */
 void OPTIONS(RequestState *req){
+    //faz o log da requisicao
     if (req->fd_log != -1) {
         dprintf(req->fd_log, "REQUEST: %s %s\n", req->requisicao, req->recurso);
     }
 
-    // 2. Resposta Padrão
     char cabecalho[512];
     int len = snprintf(cabecalho, sizeof(cabecalho),
         "HTTP/1.1 200 OK\r\n"
         "Date: %s" 
         "Server: Servidor HTTP ver. 0.1 de Vinicius\r\n"
         "Content-Length: 0\r\n"
-        "Allow: GET, HEAD, OPTIONS, TRACE, POST\r\n" // Adicionei POST na lista de permitidos
+        "Allow: GET, HEAD, OPTIONS, TRACE, POST\r\n" 
         "\r\n", 
         formatar_data()
     );
     escrever_cabecalho(req, cabecalho, len);
 }
 
+/**
+ * @details Processa requisição TRACE
+ * primeiro faz o log da requisição, e depois escreve o cabeçalho padrão
+ * para TRACE. que tem como objetivo ecoar a requisição recebida pelo servidor.
+ * @param req Struct referente ao estado da requisição
+ */
 void TRACE(RequestState *req){
     
-    // 1. Log da Requisição (Consistência)
     if (req->fd_log != -1) {
         dprintf(req->fd_log, "REQUEST: %s %s\n", req->requisicao, req->recurso);
     }
 
-    // 2. Monta o corpo (Eco da requisição)
-    char corpo[1024]; // Aumentei um pouco
+    char corpo[1024];
     int len_corpo = snprintf(corpo, sizeof(corpo),
         "%s %s HTTP/1.1\r\nHost: %s\r\n\r\n",
         req->requisicao, req->recurso, req->host);
 
-    // 3. Monta o cabeçalho
     char cabecalho[512];
     int len_cabecalho = snprintf(cabecalho, sizeof(cabecalho),
         "HTTP/1.1 200 OK\r\n"
         "Date: %s" 
         "Server: Servidor HTTP ver. 0.1 de Vinicius\r\n"
-        "Content-Type: message/http\r\n" // <--- CORREÇÃO: Tipo correto para TRACE
+        "Content-Type: message/http\r\n"
         "Content-Length: %d\r\n" 
         "\r\n",
         formatar_data(),
-        // removeu req->content_type daqui
         len_corpo 
     );
     
@@ -122,6 +132,14 @@ void TRACE(RequestState *req){
     escrever_corpo(req, corpo, len_corpo);
 }
 
+/**
+ * @details Processa requisição POST
+ * Processa formulário de troca de senha.
+ * Formato esperado no corpo (x-www-form-urlencoded):
+ * usuario=...&senha_antiga=...&senha_nova=...&confirma_senha=...
+ * @param req Struct referente ao estado da requisição
+ * @param path Caminho do recurso requisitado
+ */ 
 void POST(RequestState *req, char *path){
     /*
       Processa formulário de troca de senha.
@@ -129,14 +147,10 @@ void POST(RequestState *req, char *path){
       usuario=...&senha_antiga=...&senha_nova=...&confirma_senha=...
     */
 
-    // --- 1. LOG DA REQUISIÇÃO (NOVIDADE) ---
-    // Grava "REQUEST: POST /admin/trocar_senha.html" no log.txt antes de qualquer coisa
+    // 1. Log da requisição
     if (req->fd_log != -1) {
         dprintf(req->fd_log, "REQUEST: %s %s\n", req->requisicao, req->recurso);
-        // Opcional: registrar o tamanho para debug
-        // dprintf(req->fd_log, "Content-Length: %d\n", req->len_body); 
     }
-    // ---------------------------------------
 
     // 2. Validar se tem corpo
     if (req->len_body == 0) {
@@ -144,7 +158,7 @@ void POST(RequestState *req, char *path){
         return;
     }
 
-    // 3. Preparar variáveis para o parse
+    // 3. Preparar variáveis para o "parse"
     char f_user[100] = {0};
     char f_old[100] = {0};
     char f_new[100] = {0};
@@ -157,18 +171,18 @@ void POST(RequestState *req, char *path){
     body_copy[copy_len] = '\0';
     
     // 4. Parsear os campos (chave=valor&chave=valor)
-    char *par = strtok(body_copy, "&");
-    while (par != NULL) {
-        char *eq = strchr(par, '=');
+    char *par = strtok(body_copy, "&"); // strtok substitui & por \0 e retorna ponteiro para o começo do token
+    while (par != NULL) { // a condição termina quando não há mais tokens pois strtok retorna NULL
+        char *eq = strchr(par, '='); // procura o '=' que separa chave e valor
         if (eq) {
-            *eq = '\0';
-            char *key = par;
-            char *val_encoded = eq + 1;
+            *eq = '\0'; // substitui '=' por '\0' para separar chave e valor
+            char *key = par; // chave
+            char *val_encoded = eq + 1; // valor codificado (após '=')
             char val_decoded[256];
             
-            urldecode(val_decoded, val_encoded); // Decodifica %20, %40, etc.
+            urldecode(val_decoded, val_encoded); //decodifica o valor URL-encoded 
 
-            // Mapeia para as variáveis locais
+            // a cada uma das chaves é capturada, copia o valor decodificado para a variável correta
             if (strcmp(key, "usuario") == 0) strcpy(f_user, val_decoded);
             else if (strcmp(key, "senha_antiga") == 0) strcpy(f_old, val_decoded);
             else if (strcmp(key, "senha_nova") == 0) strcpy(f_new, val_decoded);
@@ -177,22 +191,20 @@ void POST(RequestState *req, char *path){
         par = strtok(NULL, "&");
     }
 
-    // 5. Validações Lógicas
     if (strlen(f_user) == 0 || strlen(f_old) == 0 || strlen(f_new) == 0) {
         html_error(req, 400, "Campos faltando no formulario");
         return;
     }
 
+    // Tratamento de erros simples
     if (strcmp(f_new, f_conf) != 0) { 
         html_error(req, 400, "Erro: A nova senha e a confirmacao nao conferem");
         return;
     }
 
-    // 6. Encontrar arquivo de senhas correto (Logica do .htaccess)
     char path_htaccess[512];
     char path_password_file[512];
 
-    printf("Procurando .htaccess a partir de: %s\n", path); // Debug no terminal
     if (encontra_primeiro_htaccess(path_htaccess, path) == -1) {
         html_error(req, 403, "Erro: Este diretorio nao esta protegido. Nenhuma senha para trocar.");
         return;
@@ -203,15 +215,13 @@ void POST(RequestState *req, char *path){
         return;
     }
 
-    // 7. Autenticar (Validar se a senha antiga está certa)
     if (validar_usuario_arquivo(path_password_file, f_user, f_old) == 0) {
         html_error(req, 403, "Erro: Usuario invalido ou senha antiga incorreta");
         return;
     }
 
-    // 8. Atualizar a senha no arquivo
+    // 8. Atualizar a senha no arquivo de senhas
     if (atualizar_arquivo_senha(path_password_file, f_user, f_new) == 0) {
-        // Sucesso! Retorna página bonita
         char corpo[512];
         int len = snprintf(corpo, sizeof(corpo), 
             "<html><head><title>Sucesso</title></head>"
@@ -223,7 +233,7 @@ void POST(RequestState *req, char *path){
         int lenc = snprintf(cab, sizeof(cab), 
             "HTTP/1.1 200 OK\r\n"
             "Date: %s"
-            "Content-Type: text/html\r\n" // Resposta do POST é sempre HTML
+            "Content-Type: text/html\r\n" 
             "Content-Length: %d\r\n\r\n", formatar_data(), len);
         
         escrever_cabecalho(req, cab, lenc);
